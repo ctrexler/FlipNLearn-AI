@@ -1,6 +1,5 @@
 package com.flipnlearn.ai.ui.components
 
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,7 +26,6 @@ import com.flipnlearn.ai.model.Deck
 @Composable
 fun StackedDeckCard(
     deck: Deck,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
     stackModifier: Modifier = Modifier
 ) {
@@ -78,16 +75,13 @@ fun StackedDeckCard(
                     .offset(x = step, y = -step)
             )
 
-            // 1st card (front/top, interactive)
+            // 1st card (front/top)
             IndexCardFace(
                 text = firstThree[0],
                 isCompact = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.55f)
-                    .pointerInput(deck.id) {
-                        detectTapGestures(onTap = { onClick() })
-                    }
             )
         }
 

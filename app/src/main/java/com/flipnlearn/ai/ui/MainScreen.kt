@@ -2,14 +2,19 @@ package com.flipnlearn.ai.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,25 +42,31 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.flipnlearn.ai.BuildConfig
@@ -119,6 +130,78 @@ private sealed interface ActiveDialog {
     data class MoveDeckConfirm(val deck: Deck, val targetTopic: Topic) : ActiveDialog
 }
 
+private fun Modifier.tapOrLongPressDrag(
+    key: Any,
+    onTap: () -> Unit,
+    onLongPressStart: (Offset) -> Unit,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit
+): Modifier = composed {
+    val latestOnTap by rememberUpdatedState(onTap)
+    val latestOnLongPressStart by rememberUpdatedState(onLongPressStart)
+    val latestOnDrag by rememberUpdatedState(onDrag)
+    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
+    val latestOnDragCancel by rememberUpdatedState(onDragCancel)
+
+    pointerInput(key) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val longPress = awaitLongPressOrCancellation(down.id)
+            if (longPress == null) {
+                val current = currentEvent.changes.firstOrNull { it.id == down.id }
+                if (current != null &&
+                    !current.pressed &&
+                    (current.position - down.position).getDistance() < viewConfiguration.touchSlop
+                ) {
+                    latestOnTap()
+                }
+                return@awaitEachGesture
+            }
+
+            latestOnLongPressStart(longPress.position)
+            val completed = drag(longPress.id) { change ->
+                val delta = change.positionChange()
+                change.consume()
+                latestOnDrag(delta)
+            }
+            if (completed) {
+                latestOnDragEnd()
+            } else {
+                latestOnDragCancel()
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyDropSlot(
+    modifier: Modifier = Modifier,
+    height: Dp? = null,
+    aspectRatioValue: Float? = null
+) {
+    val borderColor = MaterialTheme.colorScheme.primary
+    val fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (height != null) Modifier.height(height) else Modifier)
+            .then(if (aspectRatioValue != null) Modifier.aspectRatio(aspectRatioValue) else Modifier)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(color = fillColor)
+            drawRect(
+                color = borderColor,
+                style = Stroke(
+                    width = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                )
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
@@ -142,7 +225,6 @@ fun MainScreen(
     }
     var selectedTopicId by remember { mutableStateOf<String?>(null) }
 
-    // Clear selection if the selected topic was deleted
     val allTopicIds = remember(categories) { categories.flatMap { it.topics }.map { it.id }.toSet() }
     if (selectedTopicId != null && selectedTopicId !in allTopicIds) {
         selectedTopicId = null
@@ -153,17 +235,30 @@ fun MainScreen(
     }
     val visibleDeckIds = remember(visibleDecks) { visibleDecks.map { it.id } }
 
-    // Bounds in root coordinates for drag hit-testing
+    // Bounds in root coordinates for hit-testing
     val categoryBounds = remember { mutableStateMapOf<String, Rect>() }
     val topicBounds = remember { mutableStateMapOf<String, Rect>() }
     val deckBounds = remember { mutableStateMapOf<String, Rect>() }
 
     var activeDrag by remember { mutableStateOf<DragItem?>(null) }
     var dragPointerRoot by remember { mutableStateOf(Offset.Zero) }
-    var totalDragDistance by remember { mutableStateOf(0f) }
+    var totalDragDistance by remember { mutableFloatStateOf(0f) }
+
     var hoveredCategoryId by remember { mutableStateOf<String?>(null) }
     var hoveredTopicId by remember { mutableStateOf<String?>(null) }
+    var targetDropIndex by remember { mutableStateOf<Int?>(null) }
+
     var activeDialog by remember { mutableStateOf<ActiveDialog?>(null) }
+
+    val isDraggingActive = activeDrag != null && totalDragDistance >= 14f
+
+    fun clearDragState() {
+        activeDrag = null
+        totalDragDistance = 0f
+        hoveredCategoryId = null
+        hoveredTopicId = null
+        targetDropIndex = null
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -221,7 +316,21 @@ fun MainScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                // Left pane: slightly narrower (32%)
+                // Left pane: 32% width
+                val draggedCategoryId = (activeDrag as? DragItem.Category)?.category?.id?.takeIf { isDraggingActive }
+                val displayedCategories = remember(categories, draggedCategoryId, targetDropIndex) {
+                    if (draggedCategoryId == null) {
+                        categories.map<TopicCategory, TopicCategory?> { it }
+                    } else {
+                        val remaining = categories.filterNot { it.id == draggedCategoryId }
+                        val insertAt = (targetDropIndex ?: categories.indexOfFirst { it.id == draggedCategoryId })
+                            .coerceIn(0, remaining.size)
+                        remaining.map<TopicCategory, TopicCategory?> { it }.toMutableList().apply {
+                            add(insertAt, null)
+                        }
+                    }
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .weight(0.32f)
@@ -264,62 +373,64 @@ fun MainScreen(
                         }
                     }
 
-                    items(categories, key = { it.id }) { category ->
+                    items(
+                        items = displayedCategories,
+                        key = { it?.id ?: "category_drop_slot" }
+                    ) { category ->
+                        if (category == null) {
+                            EmptyDropSlot(height = 32.dp)
+                            return@items
+                        }
+
                         val isExpanded = expandedCategories[category.id] ?: false
                         val isHoveredForDrop = hoveredCategoryId == category.id
-                        val isBeingDragged = activeDrag?.id == category.id && totalDragDistance >= 14f
 
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            // Thin colored rectangle for category
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .graphicsLayer { alpha = if (isBeingDragged) 0.4f else 1f }
                                     .onGloballyPositioned { coords ->
                                         categoryBounds[category.id] = coords.boundsInRoot()
                                     }
-                                    .pointerInput(category.id, categories) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = { localOffset ->
-                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                val boxTopLeft = categoryBounds[category.id]?.topLeft ?: Offset.Zero
-                                                dragPointerRoot = boxTopLeft + localOffset
-                                                totalDragDistance = 0f
-                                                activeDrag = DragItem.Category(category)
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                dragPointerRoot += dragAmount
-                                                totalDragDistance += dragAmount.getDistance()
-                                                if (totalDragDistance >= 14f) {
-                                                    val fromIdx = store.categories.indexOfFirst { it.id == category.id }
-                                                    val targetId = categoryBounds.entries
-                                                        .firstOrNull { (id, rect) -> id != category.id && rect.contains(dragPointerRoot) }
-                                                        ?.key
-                                                    if (targetId != null && fromIdx != -1) {
-                                                        val toIdx = store.categories.indexOfFirst { it.id == targetId }
-                                                        if (toIdx != -1) {
-                                                            store.reorderCategory(fromIdx, toIdx)
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                if (totalDragDistance < 14f) {
-                                                    activeDialog = ActiveDialog.CategoryMenu(category)
-                                                }
-                                                activeDrag = null
-                                                totalDragDistance = 0f
-                                            },
-                                            onDragCancel = {
-                                                activeDrag = null
-                                                totalDragDistance = 0f
+                                    .tapOrLongPressDrag(
+                                        key = category.id,
+                                        onTap = {
+                                            expandedCategories[category.id] = !isExpanded
+                                        },
+                                        onLongPressStart = { localOffset ->
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            val topLeft = categoryBounds[category.id]?.topLeft ?: Offset.Zero
+                                            dragPointerRoot = topLeft + localOffset
+                                            totalDragDistance = 0f
+                                            targetDropIndex = categories.indexOfFirst { it.id == category.id }
+                                            activeDrag = DragItem.Category(category)
+                                        },
+                                        onDrag = { delta ->
+                                            dragPointerRoot += delta
+                                            totalDragDistance += delta.getDistance()
+                                            if (totalDragDistance >= 14f) {
+                                                val remaining = categories.filterNot { it.id == category.id }
+                                                val newIdx = remaining.indexOfFirst { other ->
+                                                    val rect = categoryBounds[other.id]
+                                                    rect != null && dragPointerRoot.y < rect.center.y
+                                                }.let { idx -> if (idx == -1) remaining.size else idx }
+                                                targetDropIndex = newIdx
                                             }
-                                        )
-                                    }
-                                    .clickable {
-                                        expandedCategories[category.id] = !isExpanded
-                                    },
+                                        },
+                                        onDragEnd = {
+                                            if (totalDragDistance < 14f) {
+                                                activeDialog = ActiveDialog.CategoryMenu(category)
+                                            } else {
+                                                val fromIdx = categories.indexOfFirst { it.id == category.id }
+                                                val toIdx = targetDropIndex
+                                                if (fromIdx != -1 && toIdx != null) {
+                                                    store.reorderCategory(fromIdx, toIdx)
+                                                }
+                                            }
+                                            clearDragState()
+                                        },
+                                        onDragCancel = { clearDragState() }
+                                    ),
                                 shape = RectangleShape,
                                 color = category.color,
                                 border = if (isHoveredForDrop) {
@@ -353,83 +464,95 @@ fun MainScreen(
                             }
 
                             AnimatedVisibility(visible = isExpanded) {
+                                val topicDrag = (activeDrag as? DragItem.TopicDrag)?.takeIf {
+                                    isDraggingActive && it.sourceCategoryId == category.id && hoveredCategoryId == null
+                                }
+                                val displayedTopics = if (topicDrag == null) {
+                                    category.topics.map<Topic, Topic?> { it }
+                                } else {
+                                    val remaining = category.topics.filterNot { it.id == topicDrag.id }
+                                    val insertAt = (targetDropIndex ?: category.topics.indexOfFirst { it.id == topicDrag.id })
+                                        .coerceIn(0, remaining.size)
+                                    remaining.map<Topic, Topic?> { it }.toMutableList().apply {
+                                        add(insertAt, null)
+                                    }
+                                }
+
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(start = 6.dp, top = 4.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    category.topics.forEach { topic ->
+                                    displayedTopics.forEach { topic ->
+                                        if (topic == null) {
+                                            EmptyDropSlot(height = 56.dp)
+                                            return@forEach
+                                        }
+
                                         val isSelected = selectedTopicId == topic.id
                                         val isTopicHovered = hoveredTopicId == topic.id
-                                        val isTopicDragged = activeDrag?.id == topic.id && totalDragDistance >= 14f
                                         val count = deckCountsByTopic[topic.id] ?: 0
                                         val countLabel = if (count == 1) "1 Deck" else "$count Decks"
 
                                         Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .graphicsLayer { alpha = if (isTopicDragged) 0.4f else 1f }
                                                 .onGloballyPositioned { coords ->
                                                     topicBounds[topic.id] = coords.boundsInRoot()
                                                 }
-                                                .pointerInput(topic.id, category.id, categories) {
-                                                    detectDragGesturesAfterLongPress(
-                                                        onDragStart = { localOffset ->
-                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                            val topLeft = topicBounds[topic.id]?.topLeft ?: Offset.Zero
-                                                            dragPointerRoot = topLeft + localOffset
-                                                            totalDragDistance = 0f
-                                                            activeDrag = DragItem.TopicDrag(topic, category.id)
-                                                        },
-                                                        onDrag = { change, dragAmount ->
-                                                            change.consume()
-                                                            dragPointerRoot += dragAmount
-                                                            totalDragDistance += dragAmount.getDistance()
-                                                            if (totalDragDistance >= 14f) {
-                                                                val hoveredCat = categoryBounds.entries
-                                                                    .firstOrNull { (_, rect) -> rect.contains(dragPointerRoot) }
-                                                                    ?.key
-                                                                if (hoveredCat != null && hoveredCat != category.id) {
-                                                                    hoveredCategoryId = hoveredCat
-                                                                } else {
-                                                                    hoveredCategoryId = null
-                                                                    val catObj = store.categories.find { it.id == category.id }
-                                                                    val targetTopicId = topicBounds.entries
-                                                                        .firstOrNull { (id, rect) -> id != topic.id && rect.contains(dragPointerRoot) }
-                                                                        ?.key
-                                                                    if (catObj != null && targetTopicId != null) {
-                                                                        val fromIdx = catObj.topics.indexOfFirst { it.id == topic.id }
-                                                                        val toIdx = catObj.topics.indexOfFirst { it.id == targetTopicId }
-                                                                        if (fromIdx != -1 && toIdx != -1) {
-                                                                            store.reorderTopicInCategory(category.id, fromIdx, toIdx)
-                                                                        }
-                                                                    }
-                                                                }
+                                                .tapOrLongPressDrag(
+                                                    key = topic.id,
+                                                    onTap = { selectedTopicId = topic.id },
+                                                    onLongPressStart = { localOffset ->
+                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        val topLeft = topicBounds[topic.id]?.topLeft ?: Offset.Zero
+                                                        dragPointerRoot = topLeft + localOffset
+                                                        totalDragDistance = 0f
+                                                        targetDropIndex = category.topics.indexOfFirst { it.id == topic.id }
+                                                        activeDrag = DragItem.TopicDrag(topic, category.id)
+                                                    },
+                                                    onDrag = { delta ->
+                                                        dragPointerRoot += delta
+                                                        totalDragDistance += delta.getDistance()
+                                                        if (totalDragDistance >= 14f) {
+                                                            val overOtherCat = categoryBounds.entries
+                                                                .firstOrNull { (catId, rect) ->
+                                                                    catId != category.id && rect.contains(dragPointerRoot)
+                                                                }?.key
+                                                            if (overOtherCat != null) {
+                                                                hoveredCategoryId = overOtherCat
+                                                            } else {
+                                                                hoveredCategoryId = null
+                                                                val remaining = category.topics.filterNot { it.id == topic.id }
+                                                                val newIdx = remaining.indexOfFirst { other ->
+                                                                    val rect = topicBounds[other.id]
+                                                                    rect != null && dragPointerRoot.y < rect.center.y
+                                                                }.let { idx -> if (idx == -1) remaining.size else idx }
+                                                                targetDropIndex = newIdx
                                                             }
-                                                        },
-                                                        onDragEnd = {
-                                                            val targetCatId = hoveredCategoryId
-                                                            if (totalDragDistance < 14f) {
-                                                                activeDialog = ActiveDialog.TopicMenu(topic)
-                                                            } else if (targetCatId != null && targetCatId != category.id) {
-                                                                val targetCat = store.categories.find { it.id == targetCatId }
-                                                                if (targetCat != null) {
-                                                                    activeDialog = ActiveDialog.MoveTopicConfirm(topic, targetCat)
-                                                                }
-                                                            }
-                                                            activeDrag = null
-                                                            hoveredCategoryId = null
-                                                            totalDragDistance = 0f
-                                                        },
-                                                        onDragCancel = {
-                                                            activeDrag = null
-                                                            hoveredCategoryId = null
-                                                            totalDragDistance = 0f
                                                         }
-                                                    )
-                                                }
-                                                .clickable { selectedTopicId = topic.id },
+                                                    },
+                                                    onDragEnd = {
+                                                        val targetCatId = hoveredCategoryId
+                                                        val dropIdx = targetDropIndex
+                                                        if (totalDragDistance < 14f) {
+                                                            activeDialog = ActiveDialog.TopicMenu(topic)
+                                                        } else if (targetCatId != null && targetCatId != category.id) {
+                                                            val targetCat = categories.find { it.id == targetCatId }
+                                                            if (targetCat != null) {
+                                                                activeDialog = ActiveDialog.MoveTopicConfirm(topic, targetCat)
+                                                            }
+                                                        } else if (dropIdx != null) {
+                                                            val fromIdx = category.topics.indexOfFirst { it.id == topic.id }
+                                                            if (fromIdx != -1) {
+                                                                store.reorderTopicInCategory(category.id, fromIdx, dropIdx)
+                                                            }
+                                                        }
+                                                        clearDragState()
+                                                    },
+                                                    onDragCancel = { clearDragState() }
+                                                ),
                                             shape = RectangleShape,
                                             color = topic.color,
                                             border = when {
@@ -471,7 +594,23 @@ fun MainScreen(
 
                 VerticalDivider()
 
-                // Right pane: wider (68%)
+                // Right pane: 68% width
+                val draggedDeckId = (activeDrag as? DragItem.DeckDrag)?.deck?.id?.takeIf {
+                    isDraggingActive && hoveredTopicId == null
+                }
+                val displayedDecks = remember(visibleDecks, draggedDeckId, targetDropIndex) {
+                    if (draggedDeckId == null) {
+                        visibleDecks.map<Deck, Deck?> { it }
+                    } else {
+                        val remaining = visibleDecks.filterNot { it.id == draggedDeckId }
+                        val insertAt = (targetDropIndex ?: visibleDecks.indexOfFirst { it.id == draggedDeckId })
+                            .coerceIn(0, remaining.size)
+                        remaining.map<Deck, Deck?> { it }.toMutableList().apply {
+                            add(insertAt, null)
+                        }
+                    }
+                }
+
                 if (visibleDecks.isEmpty()) {
                     Box(
                         modifier = Modifier
@@ -495,73 +634,77 @@ fun MainScreen(
                         contentPadding = PaddingValues(14.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        items(visibleDecks, key = { it.id }) { deck ->
-                            val isDeckDragged = activeDrag?.id == deck.id && totalDragDistance >= 14f
+                        items(
+                            items = displayedDecks,
+                            key = { it?.id ?: "deck_drop_slot" }
+                        ) { deck ->
+                            if (deck == null) {
+                                EmptyDropSlot(
+                                    aspectRatioValue = 1.55f,
+                                    modifier = Modifier.padding(top = 28.dp, bottom = 20.dp)
+                                )
+                                return@items
+                            }
+
                             StackedDeckCard(
                                 deck = deck,
-                                onClick = { onOpenDeck(deck) },
                                 modifier = Modifier
-                                    .graphicsLayer { alpha = if (isDeckDragged) 0.4f else 1f }
                                     .onGloballyPositioned { coords ->
                                         deckBounds[deck.id] = coords.boundsInRoot()
                                     }
-                                    .pointerInput(deck.id, visibleDeckIds) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = { localOffset ->
-                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                val topLeft = deckBounds[deck.id]?.topLeft ?: Offset.Zero
-                                                dragPointerRoot = topLeft + localOffset
-                                                totalDragDistance = 0f
-                                                activeDrag = DragItem.DeckDrag(deck)
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                dragPointerRoot += dragAmount
-                                                totalDragDistance += dragAmount.getDistance()
-                                                if (totalDragDistance >= 14f) {
-                                                    val overTopicId = topicBounds.entries
-                                                        .firstOrNull { (_, rect) -> rect.contains(dragPointerRoot) }
-                                                        ?.key
-                                                    if (overTopicId != null) {
-                                                        hoveredTopicId = overTopicId
-                                                    } else {
-                                                        hoveredTopicId = null
-                                                        val targetDeckId = deckBounds.entries
-                                                            .firstOrNull { (id, rect) -> id != deck.id && rect.contains(dragPointerRoot) }
-                                                            ?.key
-                                                        if (targetDeckId != null) {
-                                                            val fromIdx = visibleDeckIds.indexOf(deck.id)
-                                                            val toIdx = visibleDeckIds.indexOf(targetDeckId)
-                                                            if (fromIdx != -1 && toIdx != -1) {
-                                                                store.reorderVisibleDeck(visibleDeckIds, fromIdx, toIdx)
-                                                            }
-                                                        }
-                                                    }
+                                    .tapOrLongPressDrag(
+                                        key = deck.id,
+                                        onTap = { onOpenDeck(deck) },
+                                        onLongPressStart = { localOffset ->
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            val topLeft = deckBounds[deck.id]?.topLeft ?: Offset.Zero
+                                            dragPointerRoot = topLeft + localOffset
+                                            totalDragDistance = 0f
+                                            targetDropIndex = visibleDecks.indexOfFirst { it.id == deck.id }
+                                            activeDrag = DragItem.DeckDrag(deck)
+                                        },
+                                        onDrag = { delta ->
+                                            dragPointerRoot += delta
+                                            totalDragDistance += delta.getDistance()
+                                            if (totalDragDistance >= 14f) {
+                                                val overTopicId = topicBounds.entries
+                                                    .firstOrNull { (_, rect) -> rect.contains(dragPointerRoot) }
+                                                    ?.key
+                                                if (overTopicId != null) {
+                                                    hoveredTopicId = overTopicId
+                                                } else {
+                                                    hoveredTopicId = null
+                                                    val remaining = visibleDecks.filterNot { it.id == deck.id }
+                                                    val newIdx = remaining.indexOfFirst { other ->
+                                                        val rect = deckBounds[other.id]
+                                                        rect != null && dragPointerRoot.y < rect.center.y
+                                                    }.let { idx -> if (idx == -1) remaining.size else idx }
+                                                    targetDropIndex = newIdx
                                                 }
-                                            },
-                                            onDragEnd = {
-                                                val targetTopicId = hoveredTopicId
-                                                if (totalDragDistance < 14f) {
-                                                    activeDialog = ActiveDialog.DeckMenu(deck)
-                                                } else if (targetTopicId != null && targetTopicId != deck.topicId) {
-                                                    val targetTopic = store.categories
-                                                        .flatMap { it.topics }
-                                                        .find { it.id == targetTopicId }
-                                                    if (targetTopic != null) {
-                                                        activeDialog = ActiveDialog.MoveDeckConfirm(deck, targetTopic)
-                                                    }
-                                                }
-                                                activeDrag = null
-                                                hoveredTopicId = null
-                                                totalDragDistance = 0f
-                                            },
-                                            onDragCancel = {
-                                                activeDrag = null
-                                                hoveredTopicId = null
-                                                totalDragDistance = 0f
                                             }
-                                        )
-                                    }
+                                        },
+                                        onDragEnd = {
+                                            val targetTopicId = hoveredTopicId
+                                            val dropIdx = targetDropIndex
+                                            if (totalDragDistance < 14f) {
+                                                activeDialog = ActiveDialog.DeckMenu(deck)
+                                            } else if (targetTopicId != null && targetTopicId != deck.topicId) {
+                                                val targetTopic = categories
+                                                    .flatMap { it.topics }
+                                                    .find { it.id == targetTopicId }
+                                                if (targetTopic != null) {
+                                                    activeDialog = ActiveDialog.MoveDeckConfirm(deck, targetTopic)
+                                                }
+                                            } else if (dropIdx != null) {
+                                                val fromIdx = visibleDeckIds.indexOf(deck.id)
+                                                if (fromIdx != -1) {
+                                                    store.reorderVisibleDeck(visibleDeckIds, fromIdx, dropIdx)
+                                                }
+                                            }
+                                            clearDragState()
+                                        },
+                                        onDragCancel = { clearDragState() }
+                                    )
                             )
                         }
                     }
@@ -571,7 +714,7 @@ fun MainScreen(
 
         // Floating drag preview chip following finger
         val dragging = activeDrag
-        if (dragging != null && totalDragDistance >= 14f) {
+        if (dragging != null && isDraggingActive) {
             Surface(
                 modifier = Modifier
                     .offset {
@@ -581,7 +724,7 @@ fun MainScreen(
                         )
                     },
                 shape = RectangleShape,
-                color = dragging.color.copy(alpha = 0.92f),
+                color = dragging.color.copy(alpha = 0.94f),
                 shadowElevation = 8.dp,
                 border = BorderStroke(1.dp, Color.White)
             ) {

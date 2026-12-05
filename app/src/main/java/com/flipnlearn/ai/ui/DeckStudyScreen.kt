@@ -2,7 +2,6 @@ package com.flipnlearn.ai.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -28,6 +27,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,11 +63,12 @@ fun DeckStudyScreen(
     var currentIndex by remember(deck.id) { mutableIntStateOf(0) }
     var isFlipped by remember(deck.id) { mutableStateOf(false) }
 
-    val flipRotation by animateFloatAsState(
-        targetValue = if (isFlipped) 180f else 0f,
-        animationSpec = tween(durationMillis = 250),
-        label = "card_vertical_flip"
-    )
+    val flipRotation = remember(deck.id) { Animatable(0f) }
+
+    LaunchedEffect(currentIndex) {
+        isFlipped = false
+        flipRotation.snapTo(0f)
+    }
 
     val dragOffsetX = remember(deck.id) { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -149,13 +150,11 @@ fun DeckStudyScreen(
                                         offset < -threshold && currentIndex < cards.lastIndex -> {
                                             dragOffsetX.animateTo(-widthPx, tween(200))
                                             currentIndex += 1
-                                            isFlipped = false
                                             dragOffsetX.snapTo(0f)
                                         }
                                         offset > threshold && currentIndex > 0 -> {
                                             dragOffsetX.animateTo(widthPx, tween(200))
                                             currentIndex -= 1
-                                            isFlipped = false
                                             dragOffsetX.snapTo(0f)
                                         }
                                         else -> {
@@ -203,10 +202,16 @@ fun DeckStudyScreen(
                 // Active card
                 StudyCardContainer(
                     card = cards[currentIndex],
-                    flipAngle = flipRotation,
+                    flipAngle = flipRotation.value,
                     onTap = {
                         if (abs(dragOffsetX.value) < 8f) {
                             isFlipped = !isFlipped
+                            scope.launch {
+                                flipRotation.animateTo(
+                                    targetValue = if (isFlipped) 180f else 0f,
+                                    animationSpec = tween(durationMillis = 250)
+                                )
+                            }
                         }
                     },
                     modifier = Modifier
