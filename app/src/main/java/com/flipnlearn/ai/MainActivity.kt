@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
+import com.flipnlearn.ai.data.FlashcardStore
 import com.flipnlearn.ai.model.Deck
 import com.flipnlearn.ai.ui.DeckStudyScreen
 import com.flipnlearn.ai.ui.MainScreen
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             FlipNLearnTheme {
+                val store = remember { FlashcardStore(applicationContext) }
                 val scope = rememberCoroutineScope()
                 var isCheckingUpdate by remember { mutableStateOf(false) }
                 var availableRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
@@ -76,6 +78,7 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     MainScreen(
+                        store = store,
                         isCheckingUpdate = isCheckingUpdate,
                         onCheckForUpdates = { checkUpdates(showUpToDateToast = true) },
                         onOpenDeck = { deck -> activeDeck = deck }

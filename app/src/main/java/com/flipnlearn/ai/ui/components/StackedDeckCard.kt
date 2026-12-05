@@ -1,9 +1,10 @@
 package com.flipnlearn.ai.ui.components
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -13,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -21,15 +23,15 @@ import com.flipnlearn.ai.model.Deck
 
 /**
  * Renders a deck with its title above (left-aligned), a 3-card squared index stack
- * where back cards step up and to the right, and the card count below (right-aligned).
+ * matching the full study card aspect ratio (1.55f), and the card count below (right-aligned).
  */
 @Composable
 fun StackedDeckCard(
     deck: Deck,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    stackModifier: Modifier = Modifier
 ) {
-    val cardHeight = 108.dp
     val step = 6.dp
     val firstThree = listOf(
         deck.cards.getOrNull(0)?.front.orEmpty(),
@@ -40,7 +42,7 @@ fun StackedDeckCard(
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = deck.title,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -50,12 +52,11 @@ fun StackedDeckCard(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Reserve space for the 2 cards behind stepping up (+0y, +step y) and right (+2*step x, +step x)
+        // Reserve space for the 2 cards behind stepping up and to the right.
         Box(
-            modifier = Modifier
+            modifier = stackModifier
                 .fillMaxWidth()
-                .height(cardHeight + step * 2)
-                .padding(end = step * 2)
+                .padding(top = step * 2, end = step * 2)
         ) {
             // 3rd card (furthest back: up and to the right)
             IndexCardFace(
@@ -63,8 +64,8 @@ fun StackedDeckCard(
                 isCompact = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(cardHeight)
-                    .offset(x = step * 2, y = 0.dp)
+                    .aspectRatio(1.55f)
+                    .offset(x = step * 2, y = -step * 2)
             )
 
             // 2nd card (middle)
@@ -73,8 +74,8 @@ fun StackedDeckCard(
                 isCompact = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(cardHeight)
-                    .offset(x = step, y = step)
+                    .aspectRatio(1.55f)
+                    .offset(x = step, y = -step)
             )
 
             // 1st card (front/top, interactive)
@@ -83,9 +84,10 @@ fun StackedDeckCard(
                 isCompact = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(cardHeight)
-                    .offset(x = 0.dp, y = step * 2)
-                    .clickable(onClick = onClick)
+                    .aspectRatio(1.55f)
+                    .pointerInput(deck.id) {
+                        detectTapGestures(onTap = { onClick() })
+                    }
             )
         }
 
