@@ -22,7 +22,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
+import com.flipnlearn.ai.model.Deck
+import com.flipnlearn.ai.ui.DeckStudyScreen
 import com.flipnlearn.ai.ui.MainScreen
 import com.flipnlearn.ai.ui.theme.FlipNLearnTheme
 import com.flipnlearn.ai.update.GitHubUpdater
@@ -41,6 +44,7 @@ class MainActivity : ComponentActivity() {
                 var availableRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
                 var isDownloading by remember { mutableStateOf(false) }
                 var downloadProgress by remember { mutableFloatStateOf(0f) }
+                var activeDeck by remember { mutableStateOf<Deck?>(null) }
 
                 fun checkUpdates(showUpToDateToast: Boolean) {
                     if (isCheckingUpdate) return
@@ -64,13 +68,23 @@ class MainActivity : ComponentActivity() {
                     checkUpdates(showUpToDateToast = false)
                 }
 
-                MainScreen(
-                    isCheckingUpdate = isCheckingUpdate,
-                    onCheckForUpdates = { checkUpdates(showUpToDateToast = true) }
-                )
+                val currentDeck = activeDeck
+                if (currentDeck != null) {
+                    DeckStudyScreen(
+                        deck = currentDeck,
+                        onBack = { activeDeck = null }
+                    )
+                } else {
+                    MainScreen(
+                        isCheckingUpdate = isCheckingUpdate,
+                        onCheckForUpdates = { checkUpdates(showUpToDateToast = true) },
+                        onOpenDeck = { deck -> activeDeck = deck }
+                    )
+                }
 
                 availableRelease?.let { release ->
                     AlertDialog(
+                        shape = RectangleShape,
                         onDismissRequest = {
                             if (!isDownloading) availableRelease = null
                         },

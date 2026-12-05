@@ -1,35 +1,27 @@
 package com.flipnlearn.ai.ui.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.flipnlearn.ai.model.Deck
 
 /**
- * Renders a flashcard deck visually as a physical stack of layered cards.
+ * Renders a deck with its title above (left-aligned), a 3-card squared index stack
+ * where back cards step up and to the right, and the card count below (right-aligned).
  */
 @Composable
 fun StackedDeckCard(
@@ -37,110 +29,77 @@ fun StackedDeckCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cardShape = RoundedCornerShape(14.dp)
-    val cardHeight = 112.dp
+    val cardHeight = 108.dp
+    val step = 6.dp
+    val firstThree = listOf(
+        deck.cards.getOrNull(0)?.front.orEmpty(),
+        deck.cards.getOrNull(1)?.front.orEmpty(),
+        deck.cards.getOrNull(2)?.front.orEmpty()
+    )
 
-    // Outer padding reserves space for the offset back cards in the stack.
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(end = 10.dp, bottom = 10.dp)
-    ) {
-        // Bottom-most card in the stack
-        Surface(
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = deck.title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Reserve space for the 2 cards behind stepping up (+0y, +step y) and right (+2*step x, +step x)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(cardHeight)
-                .offset(x = 8.dp, y = 8.dp),
-            shape = cardShape,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {}
-
-        // Middle card in the stack
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(cardHeight)
-                .offset(x = 4.dp, y = 4.dp),
-            shape = cardShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {}
-
-        // Top interactive card
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(cardHeight)
-                .clip(cardShape)
-                .clickable(onClick = onClick),
-            shape = cardShape,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
-            shadowElevation = 3.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                .height(cardHeight + step * 2)
+                .padding(end = step * 2)
         ) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .width(6.dp)
-                        .fillMaxSize()
-                        .background(deck.accentColor)
-                )
+            // 3rd card (furthest back: up and to the right)
+            IndexCardFace(
+                text = firstThree[2],
+                isCompact = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(cardHeight)
+                    .offset(x = step * 2, y = 0.dp)
+            )
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text(
-                            text = deck.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = deck.topicName,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+            // 2nd card (middle)
+            IndexCardFace(
+                text = firstThree[1],
+                isCompact = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(cardHeight)
+                    .offset(x = step, y = step)
+            )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = deck.accentColor.copy(alpha = 0.14f)
-                        ) {
-                            Text(
-                                text = "${deck.cardCount} cards",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(
-                                    red = (deck.accentColor.red * 0.75f).coerceIn(0f, 1f),
-                                    green = (deck.accentColor.green * 0.75f).coerceIn(0f, 1f),
-                                    blue = (deck.accentColor.blue * 0.75f).coerceIn(0f, 1f)
-                                ),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-
-                        Text(
-                            text = "Tap to open",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+            // 1st card (front/top, interactive)
+            IndexCardFace(
+                text = firstThree[0],
+                isCompact = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(cardHeight)
+                    .offset(x = 0.dp, y = step * 2)
+                    .clickable(onClick = onClick)
+            )
         }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        val countLabel = if (deck.cardCount == 1) "1 card" else "${deck.cardCount} cards"
+        Text(
+            text = countLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.End)
+        )
     }
 }

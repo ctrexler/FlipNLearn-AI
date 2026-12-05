@@ -1,6 +1,7 @@
 package com.flipnlearn.ai.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -28,8 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -39,11 +37,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,16 +50,20 @@ import com.flipnlearn.ai.model.Deck
 import com.flipnlearn.ai.model.SampleData
 import com.flipnlearn.ai.model.TopicCategory
 import com.flipnlearn.ai.ui.components.StackedDeckCard
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     isCheckingUpdate: Boolean,
-    onCheckForUpdates: () -> Unit
+    onCheckForUpdates: () -> Unit,
+    onOpenDeck: (Deck) -> Unit
 ) {
     val categories = remember { SampleData.categories }
     val allDecks = remember { SampleData.decks }
+
+    val deckCountsByTopic = remember(allDecks) {
+        allDecks.groupingBy { it.topicId }.eachCount()
+    }
 
     val expandedCategories = remember {
         mutableStateMapOf<String, Boolean>().apply {
@@ -78,9 +80,6 @@ fun MainScreen(
         }
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -92,7 +91,7 @@ fun MainScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RectangleShape,
                             color = MaterialTheme.colorScheme.secondaryContainer
                         ) {
                             Text(
@@ -123,17 +122,17 @@ fun MainScreen(
                     }
                 }
             )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        }
     ) { innerPadding ->
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Left pane: expandable categories of topics
             TopicCategoriesPane(
                 categories = categories,
+                deckCountsByTopic = deckCountsByTopic,
+                totalDeckCount = allDecks.size,
                 expandedCategories = expandedCategories,
                 selectedTopicId = selectedTopicId,
                 onToggleCategory = { categoryId ->
@@ -143,22 +142,17 @@ fun MainScreen(
                     selectedTopicId = topicId
                 },
                 modifier = Modifier
-                    .weight(0.37f)
+                    .weight(0.38f)
                     .fillMaxHeight()
             )
 
             VerticalDivider()
 
-            // Right pane: vertically scrollable deck list
             DecksPane(
                 decks = visibleDecks,
-                onDeckClick = { deck ->
-                    scope.launch {
-                        snackbarHostState.showSnackbar("Selected \"${deck.title}\" (${deck.cardCount} cards)")
-                    }
-                },
+                onDeckClick = onOpenDeck,
                 modifier = Modifier
-                    .weight(0.63f)
+                    .weight(0.62f)
                     .fillMaxHeight()
             )
         }
@@ -168,6 +162,8 @@ fun MainScreen(
 @Composable
 private fun TopicCategoriesPane(
     categories: List<TopicCategory>,
+    deckCountsByTopic: Map<String, Int>,
+    totalDeckCount: Int,
     expandedCategories: Map<String, Boolean>,
     selectedTopicId: String?,
     onToggleCategory: (String) -> Unit,
@@ -177,98 +173,116 @@ private fun TopicCategoriesPane(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         item(key = "all_topics") {
             val isSelected = selectedTopicId == null
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
                     .clickable { onSelectTopic(null) },
-                shape = RoundedCornerShape(10.dp),
-                color = if (isSelected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surface
-                }
+                shape = RectangleShape,
+                color = if (isSelected) Color(0xFF263238) else Color(0xFF455A64),
+                border = if (isSelected) BorderStroke(2.dp, Color.White) else null
             ) {
-                Text(
-                    text = "All Topics",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
+                Column(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
-                )
+                ) {
+                    Text(
+                        text = "All Topics",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (totalDeckCount == 1) "1 Deck" else "$totalDeckCount Decks",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(6.dp))
         }
 
         items(categories, key = { it.id }) { category ->
             val isExpanded = expandedCategories[category.id] ?: false
             Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
+                // Thin colored rectangle for category
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onToggleCategory(category.id) }
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .clickable { onToggleCategory(category.id) },
+                    shape = RectangleShape,
+                    color = category.color
                 ) {
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
-                        contentDescription = if (isExpanded) "Collapse" else "Expand",
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = category.name,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
+                            contentDescription = if (isExpanded) "Collapse" else "Expand",
+                            modifier = Modifier.size(16.dp),
+                            tint = Color.White
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = category.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
+                // Thicker colored rectangles for topics inside the category
                 AnimatedVisibility(visible = isExpanded) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 18.dp, top = 2.dp, bottom = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                            .padding(start = 8.dp, top = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         category.topics.forEach { topic ->
                             val isSelected = selectedTopicId == topic.id
+                            val count = deckCountsByTopic[topic.id] ?: 0
+                            val countLabel = if (count == 1) "1 Deck" else "$count Decks"
+
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
                                     .clickable { onSelectTopic(topic.id) },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer
+                                shape = RectangleShape,
+                                color = topic.color,
+                                border = if (isSelected) {
+                                    BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface)
                                 } else {
-                                    MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+                                    null
                                 }
                             ) {
-                                Text(
-                                    text = topic.name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = topic.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = countLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.85f)
+                                    )
+                                }
                             }
                         }
                     }
@@ -301,7 +315,7 @@ private fun DecksPane(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         items(decks, key = { it.id }) { deck ->
             StackedDeckCard(
