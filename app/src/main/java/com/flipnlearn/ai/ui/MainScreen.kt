@@ -159,16 +159,24 @@ private fun Modifier.tapOrLongPressDrag(
                 return@awaitEachGesture
             }
 
+            var finishedNormally = false
             latestOnLongPressStart(longPress.position)
-            val completed = drag(longPress.id) { change ->
-                val delta = change.positionChange()
-                change.consume()
-                latestOnDrag(delta)
-            }
-            if (completed) {
-                latestOnDragEnd()
-            } else {
-                latestOnDragCancel()
+            try {
+                val completed = drag(longPress.id) { change ->
+                    val delta = change.positionChange()
+                    change.consume()
+                    latestOnDrag(delta)
+                }
+                finishedNormally = true
+                if (completed) {
+                    latestOnDragEnd()
+                } else {
+                    latestOnDragCancel()
+                }
+            } finally {
+                if (!finishedNormally) {
+                    latestOnDragCancel()
+                }
             }
         }
     }
@@ -322,11 +330,16 @@ fun MainScreen(
                     if (draggedCategoryId == null) {
                         categories.map<TopicCategory, TopicCategory?> { it }
                     } else {
+                        val draggedCat = categories.firstOrNull { it.id == draggedCategoryId }
                         val remaining = categories.filterNot { it.id == draggedCategoryId }
                         val insertAt = (targetDropIndex ?: categories.indexOfFirst { it.id == draggedCategoryId })
                             .coerceIn(0, remaining.size)
                         remaining.map<TopicCategory, TopicCategory?> { it }.toMutableList().apply {
                             add(insertAt, null)
+                            if (draggedCat != null) {
+                                // Keep dragged category mounted at 0dp so its pointerInput stays alive
+                                add(draggedCat)
+                            }
                         }
                     }
                 }
@@ -382,10 +395,15 @@ fun MainScreen(
                             return@items
                         }
 
+                        val isDraggedHidden = category.id == draggedCategoryId
                         val isExpanded = expandedCategories[category.id] ?: false
                         val isHoveredForDrop = hoveredCategoryId == category.id
 
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (isDraggedHidden) Modifier.height(0.dp) else Modifier)
+                        ) {
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -470,11 +488,15 @@ fun MainScreen(
                                 val displayedTopics = if (topicDrag == null) {
                                     category.topics.map<Topic, Topic?> { it }
                                 } else {
+                                    val draggedTopic = category.topics.firstOrNull { it.id == topicDrag.id }
                                     val remaining = category.topics.filterNot { it.id == topicDrag.id }
                                     val insertAt = (targetDropIndex ?: category.topics.indexOfFirst { it.id == topicDrag.id })
                                         .coerceIn(0, remaining.size)
                                     remaining.map<Topic, Topic?> { it }.toMutableList().apply {
                                         add(insertAt, null)
+                                        if (draggedTopic != null) {
+                                            add(draggedTopic)
+                                        }
                                     }
                                 }
 
@@ -490,6 +512,7 @@ fun MainScreen(
                                             return@forEach
                                         }
 
+                                        val isDraggedTopicHidden = topic.id == topicDrag?.id
                                         val isSelected = selectedTopicId == topic.id
                                         val isTopicHovered = hoveredTopicId == topic.id
                                         val count = deckCountsByTopic[topic.id] ?: 0
@@ -498,6 +521,7 @@ fun MainScreen(
                                         Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .then(if (isDraggedTopicHidden) Modifier.height(0.dp) else Modifier)
                                                 .onGloballyPositioned { coords ->
                                                     topicBounds[topic.id] = coords.boundsInRoot()
                                                 }
@@ -602,11 +626,15 @@ fun MainScreen(
                     if (draggedDeckId == null) {
                         visibleDecks.map<Deck, Deck?> { it }
                     } else {
+                        val draggedDeck = visibleDecks.firstOrNull { it.id == draggedDeckId }
                         val remaining = visibleDecks.filterNot { it.id == draggedDeckId }
                         val insertAt = (targetDropIndex ?: visibleDecks.indexOfFirst { it.id == draggedDeckId })
                             .coerceIn(0, remaining.size)
                         remaining.map<Deck, Deck?> { it }.toMutableList().apply {
                             add(insertAt, null)
+                            if (draggedDeck != null) {
+                                add(draggedDeck)
+                            }
                         }
                     }
                 }
@@ -646,9 +674,11 @@ fun MainScreen(
                                 return@items
                             }
 
+                            val isDraggedDeckHidden = deck.id == draggedDeckId
                             StackedDeckCard(
                                 deck = deck,
                                 modifier = Modifier
+                                    .then(if (isDraggedDeckHidden) Modifier.height(0.dp) else Modifier)
                                     .onGloballyPositioned { coords ->
                                         deckBounds[deck.id] = coords.boundsInRoot()
                                     }
